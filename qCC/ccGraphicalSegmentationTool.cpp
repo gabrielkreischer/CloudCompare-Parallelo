@@ -1345,7 +1345,7 @@ void ccGraphicalSegmentationTool::setClassificationValue()
 		{
 			continue;
 		}
-		ccScalarField* sf = static_cast<ccScalarField*>(pc->getScalarField(sfIdx));
+		ccScalarField::Shared sf = pc->getCurrentDisplayedScalarField();
 		if (sf)
 		{
 			if (!scale)
