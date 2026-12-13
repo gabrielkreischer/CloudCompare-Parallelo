@@ -113,6 +113,11 @@ QString ccTranslationManager::languagePref() const
 	}
 	settings.endGroup();
 
+	if (langCode.isEmpty())
+	{
+		langCode = QStringLiteral("pt"); // Parallelo: Portuguese by default
+	}
+
 	return langCode;
 }
 

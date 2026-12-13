@@ -1,0 +1,58 @@
+name: Parallelo Windows
+
+on:
+  push:
+    branches: [parallelo-dev]
+  workflow_dispatch:
+
+concurrency:
+  group: parallelo-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Windows MSVC (Parallelo)
+    runs-on: windows-latest
+    timeout-minutes: 240
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install pixi
+        uses: prefix-dev/setup-pixi@v0.11.3
+        with:
+          pixi-version: v0.86.0
+          environments: build
+          frozen: true
+          cache: true
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-parallelo-${{ github.sha }}
+          restore-keys: |
+            ccache-parallelo-
+
+      - name: Configure
+        # configure <build_type> <with_plugins> <with_tests> <with_3DMouse> <with_python> <with_riegl>
+        run: pixi run --frozen configure Release ON OFF ON OFF OFF
+
+      - name: Build
+        env:
+          CCACHE_DIR: ${{ github.workspace }}/.ccache
+          CCACHE_MAXSIZE: 500M
+          CCACHE_COMPILERCHECK: content
+        run: pixi run --frozen build
+
+      - name: Install
+        run: pixi run --frozen install
+
+      - name: Upload CloudCompare Parallelo
+        uses: actions/upload-artifact@v4
+        with:
+          name: CloudCompare-Parallelo-Windows
+          path: .build/install
+          retention-days: 30

@@ -40,6 +40,7 @@
 
 // Qt
 #include <QApplication>
+#include <memory>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QNativeGestureEvent>
@@ -6452,8 +6453,63 @@ bool ccGLWindowInterface::initFBO(int w, int h)
 	return true;
 }
 
+// Parallelo: ReCap-like mouse navigation (right button = orbit, middle button = pan)
+// Only applied when the view is in camera-transform mode (so tools such as the
+// segmentation tool keep their usual left/right click behavior).
+// Can be disabled with the QSettings key "Parallelo/ReCapNavigation" (default: true)
+static bool ReCapNavigationEnabled()
+{
+	static const bool s_enabled = QSettings().value("Parallelo/ReCapNavigation", true).toBool();
+	return s_enabled;
+}
+
+static std::unique_ptr<QMouseEvent> RemapMouseEventForReCap(const QMouseEvent* event, int interactionFlags)
+{
+	if (!ReCapNavigationEnabled() || !(interactionFlags & ccGLWindowInterface::INTERACT_ROTATE))
+	{
+		return nullptr;
+	}
+
+	auto mapButton = [](Qt::MouseButton b) -> Qt::MouseButton
+	{
+		switch (b)
+		{
+		case Qt::RightButton:
+			return Qt::LeftButton;
+		case Qt::MiddleButton:
+			return Qt::RightButton;
+		default:
+			return b;
+		}
+	};
+
+	Qt::MouseButtons mappedButtons = Qt::NoButton;
+	for (Qt::MouseButton b : {Qt::LeftButton, Qt::RightButton, Qt::MiddleButton})
+	{
+		if (event->buttons() & b)
+		{
+			mappedButtons |= mapButton(b);
+		}
+	}
+
+	return std::make_unique<QMouseEvent>(event->type(),
+	                                     event->position(),
+	                                     event->scenePosition(),
+	                                     event->globalPosition(),
+	                                     mapButton(event->button()),
+	                                     mappedButtons,
+	                                     event->modifiers(),
+	                                     event->pointingDevice());
+}
+
 void ccGLWindowInterface::processMousePressEvent(QMouseEvent* event)
 {
+	std::unique_ptr<QMouseEvent> recapEvent = RemapMouseEventForReCap(event, m_interactionFlags);
+	if (recapEvent)
+	{
+		event = recapEvent.get();
+	}
+
 	m_mouseMoved              = false;
 	m_mouseButtonPressed      = true;
 	m_ignoreMouseReleaseEvent = false;
@@ -6525,6 +6581,12 @@ void ccGLWindowInterface::processMouseDoubleClickEvent(QMouseEvent* event)
 
 void ccGLWindowInterface::processMouseMoveEvent(QMouseEvent* event)
 {
+	std::unique_ptr<QMouseEvent> recapEvent = RemapMouseEventForReCap(event, m_interactionFlags);
+	if (recapEvent)
+	{
+		event = recapEvent.get();
+	}
+
 	// #define DEBUG_MOUSE_MOVE_FREQ
 #ifdef DEBUG_MOUSE_MOVE_FREQ
 	static QElapsedTimer s_timer;
@@ -6902,6 +6964,12 @@ void ccGLWindowInterface::processMouseMoveEvent(QMouseEvent* event)
 
 void ccGLWindowInterface::processMouseReleaseEvent(QMouseEvent* event)
 {
+	std::unique_ptr<QMouseEvent> recapEvent = RemapMouseEventForReCap(event, m_interactionFlags);
+	if (recapEvent)
+	{
+		event = recapEvent.get();
+	}
+
 	if (m_ignoreMouseReleaseEvent)
 	{
 		m_ignoreMouseReleaseEvent = false;

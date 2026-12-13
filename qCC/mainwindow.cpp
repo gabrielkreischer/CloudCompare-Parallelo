@@ -217,7 +217,7 @@ MainWindow::MainWindow()
 {
 	m_ui->setupUi(this);
 
-	setWindowTitle(QStringLiteral("CloudCompare v") + ccApp->versionLongStr(false));
+	setWindowTitle(QStringLiteral("CloudCompare Parallelo v") + ccApp->versionLongStr(false));
 
 	m_pluginUIManager = new ccPluginUIManager(this, this);
 

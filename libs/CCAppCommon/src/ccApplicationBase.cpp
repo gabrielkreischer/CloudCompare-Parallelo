@@ -96,7 +96,7 @@ ccApplicationBase::ccApplicationBase(int& argc, char** argv, bool isCommandLine,
     , m_versionStr(version)
     , m_isCommandLine(isCommandLine)
 {
-	setOrganizationName("CCCorp");
+	setOrganizationName("Parallelo"); // separate settings from the stock CloudCompare install
 
 	ccLog::Start();
 
