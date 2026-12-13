@@ -9,6 +9,12 @@ concurrency:
   group: parallelo-windows-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: write
+
+env:
+  PARALLELO_BUILD_NUMBER: ${{ github.run_number }}
+
 jobs:
   build:
     name: Windows MSVC (Parallelo)
@@ -50,9 +56,24 @@ jobs:
       - name: Install
         run: pixi run --frozen install
 
-      - name: Upload CloudCompare Parallelo
-        uses: actions/upload-artifact@v4
-        with:
-          name: CloudCompare-Parallelo-Windows
-          path: .build/install
-          retention-days: 30
+      - name: Package
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path .build/install -Recurse -Filter CloudCompare.exe | Select-Object -First 1
+          if (-not $exe) { throw "CloudCompare.exe not found in .build/install" }
+          Write-Host "Packaging $($exe.DirectoryName)"
+          tar -a -c -f CloudCompare-Parallelo-Windows.zip -C $exe.DirectoryName .
+          Get-Item CloudCompare-Parallelo-Windows.zip | Select-Object Name, Length
+
+      - name: Publish release (parallelo-latest)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete parallelo-latest --yes --cleanup-tag --repo $env:GITHUB_REPOSITORY 2>$null
+          gh release create parallelo-latest CloudCompare-Parallelo-Windows.zip `
+            --repo $env:GITHUB_REPOSITORY `
+            --target $env:GITHUB_SHA `
+            --title "Build $env:PARALLELO_BUILD_NUMBER" `
+            --notes "CloudCompare Parallelo - build $env:PARALLELO_BUILD_NUMBER (commit $env:GITHUB_SHA)" `
+            --latest

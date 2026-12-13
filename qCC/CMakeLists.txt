@@ -74,6 +74,11 @@ if( CCCORELIB_USE_QT_CONCURRENT )
 	)
 endif()
 
+# Parallelo: build number (set by the CI) used by the "Atualizar" button
+if( DEFINED ENV{PARALLELO_BUILD_NUMBER} )
+	target_compile_definitions( ${PROJECT_NAME} PRIVATE PARALLELO_BUILD_NUMBER=$ENV{PARALLELO_BUILD_NUMBER} )
+endif()
+
 # Eigen
 if ( CC_USE_EIGEN )
 

@@ -27,6 +27,7 @@
 #include "ccBoundingBoxEditorDlg.h"
 #include "ccCamSensorProjectionDlg.h"
 #include "ccClippingBoxTool.h"
+#include "ccParalleloUpdater.h"
 #include "ccColorFromScalarDlg.h"
 #include "ccCommon.h"
 #include "ccComparisonDlg.h"
@@ -218,6 +219,15 @@ MainWindow::MainWindow()
 	m_ui->setupUi(this);
 
 	setWindowTitle(QStringLiteral("CloudCompare Parallelo v") + ccApp->versionLongStr(false));
+
+	// Parallelo: "Atualizar" button in the menu bar
+	{
+		QAction* updateAction = new QAction(QStringLiteral("⟳ Atualizar"), this);
+		updateAction->setToolTip(QStringLiteral("Baixa e instala a versão mais recente do CloudCompare Parallelo"));
+		menuBar()->addAction(updateAction);
+		connect(updateAction, &QAction::triggered, this, [this]()
+		        { ccParalleloUpdater::checkAndUpdate(this); });
+	}
 
 	m_pluginUIManager = new ccPluginUIManager(this, this);
 

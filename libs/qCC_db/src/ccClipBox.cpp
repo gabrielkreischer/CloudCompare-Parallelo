@@ -579,11 +579,12 @@ ccBBox ccClipBox::getOwnBB(bool withGLFeatures /*=false*/)
 
 PointCoordinateType ccClipBox::computeArrowsScale() const
 {
-	PointCoordinateType scale = m_box.getDiagNorm() / 10;
+	// Parallelo: larger grips (easier to grab, closer to a Revit-like section box)
+	PointCoordinateType scale = m_box.getDiagNorm() / 6;
 
 	if (m_entityContainer.getChildrenNumber() != 0)
 	{
-		scale = std::max<PointCoordinateType>(scale, getBox().getDiagNorm() / 25);
+		scale = std::max<PointCoordinateType>(scale, getBox().getDiagNorm() / 15);
 	}
 
 	return scale;
