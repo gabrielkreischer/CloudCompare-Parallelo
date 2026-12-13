@@ -31,6 +31,7 @@
 #include <cc2DLabel.h>
 #include <cc2DViewportObject.h>
 #include <ccCameraSensor.h>
+#include <ccColorScale.h>
 #include <ccGBLSensor.h>
 #include <ccGenericPointCloud.h>
 #include <ccHObjectCaster.h>
@@ -38,13 +39,21 @@
 #include <ccMesh.h>
 #include <ccPointCloud.h>
 #include <ccPolyline.h>
+#include <ccScalarField.h>
 #include <ccSubMesh.h>
 
 // qCC_glWindow
 #include <ccGLWindowInterface.h>
 
 // Qt
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QIcon>
 #include <QInputDialog>
+#include <QLabel>
+#include <QListWidget>
+#include <QPixmap>
+#include <QVBoxLayout>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
@@ -1202,18 +1211,151 @@ void ccGraphicalSegmentationTool::pauseSegmentationMode(bool state)
 	m_associatedWin->redraw(!state);
 }
 
+namespace
+{
+	// Parallelo: classification presets (building elements)
+	// Codes follow ASPRS where a standard class exists (2 ground, 5 vegetation, 7 noise);
+	// building-element classes use the user-definable range (64+), valid in LAS 1.4.
+	struct ClassPreset
+	{
+		const char16_t* name;
+		int         code;
+		unsigned    rgb;
+	};
+
+	const ClassPreset s_classPresets[] = {
+	    {u"Telhado", 64, 0xD35400},
+	    {u"Forro", 65, 0xF5B7B1},
+	    {u"Piso", 66, 0x7F8C8D},
+	    {u"Parede", 67, 0xF4D03F},
+	    {u"Pilar", 68, 0x2E86C1},
+	    {u"Viga", 69, 0x1ABC9C},
+	    {u"Laje", 70, 0xA569BD},
+	    {u"Escada", 71, 0xCA6F1E},
+	    {u"Porta", 72, 0x6E2C00},
+	    {u"Janela", 73, 0x85C1E9},
+	    {u"Mobili\u00e1rio", 74, 0xF06292},
+	    {u"Instala\u00e7\u00f5es (MEP)", 75, 0x27AE60},
+	    {u"Terreno", 2, 0x8D6E63},
+	    {u"Vegeta\u00e7\u00e3o", 5, 0x1E8449},
+	    {u"Ru\u00eddo", 7, 0x212121},
+	    {u"N\u00e3o classificado", 1, 0xBDBDBD},
+	};
+
+	constexpr int c_customClassRow = static_cast<int>(sizeof(s_classPresets) / sizeof(s_classPresets[0]));
+
+	// Asks the user for a class (preset or custom value). Returns false if cancelled.
+	bool PickClassValue(QWidget* parent, int& value)
+	{
+		QDialog dlg(parent);
+		dlg.setWindowTitle(QStringLiteral("Classificar sele\u00e7\u00e3o"));
+		auto* layout = new QVBoxLayout(&dlg);
+		layout->addWidget(new QLabel(QStringLiteral("Escolha a classe para os pontos selecionados:"), &dlg));
+
+		auto* list = new QListWidget(&dlg);
+		int   currentRow = 0;
+		for (int i = 0; i < c_customClassRow; ++i)
+		{
+			QPixmap pix(16, 16);
+			pix.fill(QColor::fromRgb(s_classPresets[i].rgb));
+			auto* item = new QListWidgetItem(QIcon(pix), QStringLiteral("%1  (%2)").arg(QString::fromUtf16(s_classPresets[i].name)).arg(s_classPresets[i].code), list);
+			Q_UNUSED(item);
+			if (s_classPresets[i].code == value)
+			{
+				currentRow = i;
+			}
+		}
+		new QListWidgetItem(QStringLiteral("Outro valor num\u00e9rico..."), list);
+		list->setCurrentRow(currentRow);
+		layout->addWidget(list);
+
+		layout->addWidget(new QLabel(QStringLiteral("Classes 64 ou mais s\u00f3 s\u00e3o gravadas em LAS 1.4 (formatos de ponto 6 ou superior)."), &dlg));
+
+		auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+		layout->addWidget(buttons);
+		QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+		QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+		QObject::connect(list, &QListWidget::itemDoubleClicked, &dlg, &QDialog::accept);
+
+		if (dlg.exec() != QDialog::Accepted)
+		{
+			return false;
+		}
+
+		const int row = list->currentRow();
+		if (row < 0)
+		{
+			return false;
+		}
+		if (row < c_customClassRow)
+		{
+			value = s_classPresets[row].code;
+			return true;
+		}
+
+		bool ok = false;
+		int  v  = QInputDialog::getInt(parent, QStringLiteral("Classifica\u00e7\u00e3o"), QStringLiteral("Valor"), value, -1000000, 1000000, 1, &ok);
+		if (!ok)
+		{
+			return false;
+		}
+		value = v;
+		return true;
+	}
+
+	// Absolute color scale (0..255) where each preset code gets its own color
+	ccColorScale::Shared BuildClassColorScale()
+	{
+		ccColorScale::Shared scale = ccColorScale::Create(QStringLiteral("Parallelo - classes"));
+		scale->setAbsolute(0.0, 255.0);
+		scale->step(0).setColor(QColor(0x80, 0x80, 0x80));
+		scale->step(scale->stepCount() - 1).setColor(QColor(0xFF, 0xFF, 0xFF));
+		for (const ClassPreset& preset : s_classPresets)
+		{
+			scale->insert(ccColorScaleElement(preset.code / 255.0, QColor::fromRgb(preset.rgb)), false);
+		}
+		scale->update();
+		return scale;
+	}
+} // namespace
+
 void ccGraphicalSegmentationTool::setClassificationValue()
 {
-	static int s_classValue = 0;
-	bool       ok           = false;
-	int        iValue       = QInputDialog::getInt(m_associatedWin->asWidget(), QT_TR_NOOP("Classification"), QT_TR_NOOP("value"), s_classValue, -1000000, 1000000, 1, &ok);
-	if (!ok)
+	static int s_classValue = 64;
+	int        iValue       = s_classValue;
+	if (!PickClassValue(m_associatedWin->asWidget(), iValue))
 	{
 		return;
 	}
 	s_classValue = iValue;
 
 	segment(true, static_cast<ScalarType>(s_classValue));
+
+	// color the classes with the preset colors
+	ccColorScale::Shared scale;
+	for (ccHObject* entity : m_toSegment)
+	{
+		ccPointCloud* pc = ccHObjectCaster::ToPointCloud(entity);
+		if (!pc)
+		{
+			continue;
+		}
+		const int sfIdx = pc->getScalarFieldIndexByName("Classification");
+		if (sfIdx < 0 || pc->getCurrentDisplayedScalarFieldIndex() != sfIdx)
+		{
+			continue;
+		}
+		ccScalarField* sf = static_cast<ccScalarField*>(pc->getScalarField(sfIdx));
+		if (sf)
+		{
+			if (!scale)
+			{
+				scale = BuildClassColorScale();
+			}
+			sf->setColorScale(scale);
+			pc->redrawDisplay();
+		}
+	}
 }
 
 void ccGraphicalSegmentationTool::doSetPolylineSelection()
